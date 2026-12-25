@@ -1,0 +1,6 @@
+{
+  "name": "StyleConnect",
+  "description": "StyleConnect – Your Personal Fashion Designer. A two-sided fashion-tech marketplace connecting customers with emerging and professional fashion designers for consultations and Complete Look Studio styling boards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

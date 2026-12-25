@@ -1,0 +1,17 @@
+{
+  "name": "StyleConnect – Your Personal Fashion Designer",
+  "short_name": "StyleConnect",
+  "description": "Your Style. Your Designer. Your Confidence.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF4EC",
+  "theme_color": "#FAF7F2",
+  "icons": [
+    {
+      "src": "/assets/aistudio/Elegant_Blush_SC_Shopping_Bag_Icon_b8e36933.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

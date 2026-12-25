@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "StyleConnect",
+    "slug": "styleconnect",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "../public/assets/aistudio/Elegant_Blush_SC_Shopping_Bag_Icon_b8e36933.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF4EC",
+    "splash": {
+      "image": "../public/assets/aistudio/StyleConnect_Fashion_Emblem_cb3514e8.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FAF4EC"
+    },
+    "android": {
+      "package": "com.styleconnect.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "../public/assets/aistudio/Elegant_Blush_SC_Shopping_Bag_Icon_b8e36933.png",
+        "backgroundColor": "#FFF4E8"
+      },
+      "permissions": []
+    },
+    "ios": {
+      "bundleIdentifier": "com.styleconnect.app",
+      "supportsTablet": true
+    }
+  }
+}

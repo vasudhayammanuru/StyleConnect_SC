@@ -1,0 +1,21 @@
+{
+  "appId": "com.styleconnect.app",
+  "appName": "StyleConnect",
+  "webDir": "dist",
+  "backgroundColor": "#FAF4EC",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 2200,
+      "launchAutoHide": true,
+      "backgroundColor": "#FAF4EC",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_INSIDE",
+      "showSpinner": false,
+      "splashFullScreen": true,
+      "splashImmersive": false
+    }
+  }
+}
