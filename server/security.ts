@@ -53,6 +53,54 @@ export function signSessionToken(payload: Omit<SessionPayload, 'exp'>): string {
   return `${encoded}.${sig}`;
 }
 
+export interface AdminSessionPayload {
+  scope: 'admin';
+  sub: 'admin';
+  exp: number;
+}
+
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+
+export function timingSafeEqualString(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export function signAdminToken(): string {
+  const payload: AdminSessionPayload = {
+    scope: 'admin',
+    sub: 'admin',
+    exp: Date.now() + ADMIN_SESSION_TTL_MS,
+  };
+  const encoded = base64UrlEncode(JSON.stringify(payload));
+  const sig = crypto.createHmac('sha256', SIGNING_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyAdminToken(token: string): AdminSessionPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const segments = token.split('.');
+  if (segments.length !== 2) return null;
+  const [encoded, sig] = segments;
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto.createHmac('sha256', SIGNING_SECRET).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+
+  try {
+    const parsed = JSON.parse(base64UrlDecode(encoded)) as AdminSessionPayload;
+    if (parsed.scope !== 'admin' || parsed.sub !== 'admin') return null;
+    if (typeof parsed.exp !== 'number' || parsed.exp < Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function verifySessionToken(token: string): SessionPayload | null {
   if (!token || typeof token !== 'string') return null;
   const segments = token.split('.');

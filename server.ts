@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import type {
+  AdminOverview,
+  AdminUserRecord,
   AvailabilityStatus,
   Consultation,
   ConsultationStatus,
@@ -20,7 +22,10 @@ import {
   isSafeImageUrl,
   isValidEmail,
   isValidHexColor,
+  signAdminToken,
   signSessionToken,
+  timingSafeEqualString,
+  verifyAdminToken,
   verifyPassword,
   verifySessionToken,
   type SessionPayload,
@@ -54,6 +59,164 @@ const ALLOWED_CONSULTATION_STATUS = new Set<ConsultationStatus>([
 ]);
 
 const db = loadDatabase();
+const DEMO_USER_IDS = new Set(['cust-demo', 'user-designer-demo']);
+const ACTIVE_WINDOW_MS = 1000 * 60 * 15; // 15 minutes
+const recentUserActivity = new Map<string, number>();
+
+function recordUserActivity(userId: string, persist = false): void {
+  const now = Date.now();
+  recentUserActivity.set(userId, now);
+  const user = db.users.find((u) => u.id === userId);
+  if (user) {
+    user.lastActiveAt = new Date(now).toISOString();
+    if (persist) {
+      saveDatabase(db);
+    }
+  }
+}
+
+function getEnvAdminPasscode(): string {
+  return (process.env.ADMIN_PASSCODE ?? '').trim();
+}
+
+function getAdminAuthSource(): 'env' | 'stored' | 'none' {
+  if (getEnvAdminPasscode().length > 0) return 'env';
+  if (db.adminAuth?.passcodeHash) return 'stored';
+  return 'none';
+}
+
+function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Admin authentication required.' });
+    return;
+  }
+  const token = header.slice('Bearer '.length).trim();
+  const payload = verifyAdminToken(token);
+  if (!payload) {
+    res.status(403).json({ error: 'Valid admin session required.' });
+    return;
+  }
+  next();
+}
+
+function buildAdminOverview(): AdminOverview {
+  const now = Date.now();
+  const authSource = getAdminAuthSource() === 'env' ? 'env' : 'stored';
+  const users: AdminUserRecord[] = db.users.map((u) => {
+    const pub = toPublicUser(u);
+    const seenMs = recentUserActivity.get(u.id) ?? (u.lastActiveAt ? Date.parse(u.lastActiveAt) : 0);
+    const isRecentlyActive = Number.isFinite(seenMs) && seenMs > 0 && now - seenMs <= ACTIVE_WINDOW_MS;
+    const matchedDesigner = u.designerId
+      ? db.designers.find((d) => d.id === u.designerId)
+      : undefined;
+    const consultationCount = db.consultations.filter(
+      (c) => c.customerId === u.id || (u.designerId && c.designerId === u.designerId)
+    ).length;
+    const lookboardCount = db.lookboards.filter(
+      (lb) => lb.customerId === u.id || (u.designerId && lb.designerId === u.designerId)
+    ).length;
+    const messageThreadCount = db.threads.filter(
+      (t) => t.customerId === u.id || (u.designerId && t.designerId === u.designerId)
+    ).length;
+    return {
+      ...pub,
+      isDemo: DEMO_USER_IDS.has(u.id),
+      isRecentlyActive,
+      consultationCount,
+      lookboardCount,
+      favoriteCount: (db.favoritesByUser[u.id] ?? []).length,
+      messageThreadCount,
+      studioName: matchedDesigner?.studioName,
+      portfolioCount: matchedDesigner?.portfolio.length,
+    };
+  });
+
+  users.sort((a, b) => {
+    if (a.isRecentlyActive !== b.isRecentlyActive) return a.isRecentlyActive ? -1 : 1;
+    const timeA = a.lastActiveAt ? Date.parse(a.lastActiveAt) : 0;
+    const timeB = b.lastActiveAt ? Date.parse(b.lastActiveAt) : 0;
+    return timeB - timeA;
+  });
+
+  const totalMessages = Object.values(db.messages).reduce((sum, list) => sum + list.length, 0);
+  const totalFavorites = Object.values(db.favoritesByUser).reduce(
+    (sum, list) => sum + list.length,
+    0
+  );
+  const totalPortfolioPieces = db.designers.reduce((sum, d) => sum + d.portfolio.length, 0);
+
+  const cityCounts = new Map<string, number>();
+  for (const u of db.users) {
+    const city = u.city?.trim() || 'Unspecified';
+    cityCounts.set(city, (cityCounts.get(city) ?? 0) + 1);
+  }
+  const cityBreakdown = Array.from(cityCounts.entries())
+    .map(([city, count]) => ({ city, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const specCounts = new Map<string, number>();
+  for (const d of db.designers) {
+    for (const s of d.specializations) {
+      specCounts.set(s, (specCounts.get(s) ?? 0) + 1);
+    }
+  }
+  const specializationBreakdown = Array.from(specCounts.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const recentConsultations = db.consultations.slice(0, 12).map((c) => ({
+    id: c.id,
+    customerName: c.customerName,
+    designerName: c.designerName,
+    occasion: c.brief.occasion,
+    type: c.type,
+    fee: c.fee,
+    status: c.status,
+    preferredDate: c.brief.preferredDate,
+    hasLookboard: Boolean(c.lookboardId),
+  }));
+
+  const recentLookboards = db.lookboards.slice(0, 12).map((lb) => ({
+    id: lb.id,
+    title: lb.title,
+    occasion: lb.occasion,
+    customerName: lb.customerName,
+    designerName: lb.designerName,
+    status: lb.status,
+    budgetLabel: `₹${lb.estimatedBudget.min.toLocaleString('en-IN')} – ₹${lb.estimatedBudget.max.toLocaleString('en-IN')}`,
+    modificationCount: lb.modificationRequests.length,
+  }));
+
+  return {
+    authSource,
+    stats: {
+      totalUsers: db.users.length,
+      totalCustomers: db.users.filter((u) => u.role === 'customer').length,
+      totalDesigners: db.users.filter((u) => u.role === 'designer').length,
+      activeLast15Min: users.filter((u) => u.isRecentlyActive).length,
+      totalDesignerProfiles: db.designers.length,
+      totalPortfolioPieces,
+      totalConsultations: db.consultations.length,
+      pendingConsultations: db.consultations.filter((c) => c.status === 'pending').length,
+      confirmedConsultations: db.consultations.filter((c) => c.status === 'confirmed').length,
+      completedConsultations: db.consultations.filter((c) => c.status === 'completed').length,
+      declinedConsultations: db.consultations.filter((c) => c.status === 'declined').length,
+      totalLookboards: db.lookboards.length,
+      approvedLookboards: db.lookboards.filter((lb) => lb.status === 'approved').length,
+      totalThreads: db.threads.length,
+      totalMessages,
+      totalFavorites,
+      storageFile: 'data/styleconnect-db.json',
+      updatedAt: new Date().toISOString(),
+    },
+    users,
+    recentConsultations,
+    recentLookboards,
+    cityBreakdown,
+    specializationBreakdown,
+  };
+}
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
   const header = req.headers.authorization;
@@ -68,6 +231,7 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
     return;
   }
   req.session = payload;
+  recordUserActivity(payload.sub, false);
   next();
 }
 
@@ -228,7 +392,7 @@ async function startServer(): Promise<void> {
 
     db.users.push(newUser);
     db.favoritesByUser[userId] = [];
-    saveDatabase(db);
+    recordUserActivity(userId, true);
 
     const token = signSessionToken({ sub: userId, email, role, designerId });
     res.status(201).json({ token, snapshot: getWorkspaceSnapshot({ sub: userId, email, role, designerId, exp: 0 }) });
@@ -254,7 +418,8 @@ async function startServer(): Promise<void> {
     }
 
     const role = requestedRole ?? user.role;
-    const designerId = role === 'designer' ? user.designerId ?? 'des-ananya' : user.designerId;
+    recordUserActivity(user.id, true);
+    const designerId = role === 'designer' ? user.designerId ?? (DEMO_USER_IDS.has(user.id) ? 'des-ananya' : undefined) : user.designerId;
     const token = signSessionToken({ sub: user.id, email: user.email, role, designerId });
     res.json({
       token,
@@ -271,6 +436,7 @@ async function startServer(): Promise<void> {
       res.status(404).json({ error: 'Demo account unavailable.' });
       return;
     }
+    recordUserActivity(user.id, true);
     const designerId = role === 'designer' ? user.designerId ?? 'des-ananya' : undefined;
     const token = signSessionToken({ sub: user.id, email: user.email, role, designerId });
     res.json({
@@ -977,6 +1143,157 @@ async function startServer(): Promise<void> {
     }
     saveDatabase(db);
     res.json({ lookboard: board });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin Console API (protected by ADMIN_PASSCODE env or one-time claimed hash)
+  // ---------------------------------------------------------------------------
+
+  app.get('/api/admin/status', (_req, res) => {
+    const source = getAdminAuthSource();
+    res.json({
+      configured: source !== 'none',
+      needsSetup: source === 'none',
+      source,
+    });
+  });
+
+  app.post('/api/admin/setup', (req, res) => {
+    if (getEnvAdminPasscode().length > 0) {
+      res.status(409).json({
+        error: 'Admin passcode is already managed via server environment configuration.',
+      });
+      return;
+    }
+    if (db.adminAuth?.passcodeHash) {
+      res.status(409).json({
+        error: 'Admin password has already been set. Please sign in instead.',
+      });
+      return;
+    }
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    if (passcode.length < 8 || passcode.length > 128) {
+      res.status(400).json({ error: 'Please choose an admin password between 8 and 128 characters.' });
+      return;
+    }
+    db.adminAuth = {
+      passcodeHash: hashPassword(passcode),
+      updatedAt: new Date().toISOString(),
+    };
+    saveDatabase(db);
+    const token = signAdminToken();
+    res.status(201).json({
+      token,
+      overview: buildAdminOverview(),
+    });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    if (!passcode) {
+      res.status(400).json({ error: 'Please enter the admin password.' });
+      return;
+    }
+    const envPasscode = getEnvAdminPasscode();
+    let valid = false;
+    if (envPasscode.length > 0) {
+      valid = timingSafeEqualString(passcode, envPasscode);
+    } else if (db.adminAuth?.passcodeHash) {
+      valid = verifyPassword(passcode, db.adminAuth.passcodeHash);
+    } else {
+      res.status(400).json({ error: 'Admin access is not set up yet.' });
+      return;
+    }
+    if (!valid) {
+      res.status(401).json({ error: 'Incorrect admin password.' });
+      return;
+    }
+    const token = signAdminToken();
+    res.json({
+      token,
+      overview: buildAdminOverview(),
+    });
+  });
+
+  app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+    res.json({ overview: buildAdminOverview() });
+  });
+
+  app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
+    const userId = cleanString(req.params.id, 80);
+    const user = db.users.find((u) => u.id === userId);
+    if (!user) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+
+    if (typeof req.body?.name === 'string') {
+      const nextName = cleanString(req.body.name, 80);
+      if (nextName.length < 2) {
+        res.status(400).json({ error: 'Name must be at least 2 characters.' });
+        return;
+      }
+      user.name = nextName;
+    }
+    if (typeof req.body?.city === 'string') {
+      const nextCity = cleanString(req.body.city, 60);
+      if (nextCity) user.city = nextCity;
+    }
+    if (typeof req.body?.bio === 'string') {
+      user.bio = cleanString(req.body.bio, 400);
+    }
+    if (req.body?.role === 'customer' || req.body?.role === 'designer') {
+      user.role = req.body.role;
+      if (user.role === 'designer' && !user.designerId) {
+        const designerId = `des-${crypto.randomUUID().slice(0, 8)}`;
+        user.designerId = designerId;
+        db.designers.unshift({
+          id: designerId,
+          name: user.name,
+          studioName: `${user.name.split(' ')[0]} Atelier`,
+          tier: 'Independent Designer',
+          city: user.city || 'India',
+          experienceYears: 1,
+          rating: 5.0,
+          reviewCount: 0,
+          consultationFee: 399,
+          offersFreeIntro: true,
+          availability: 'Available Today',
+          availableSlots: ['11:00 AM', '2:30 PM', '5:30 PM'],
+          specializations: user.preferredStyles?.length ? user.preferredStyles : ['Ethnic Wear'],
+          bio: user.bio || `Personal fashion styling by ${user.name}.`,
+          accentGradient: 'from-[#B57878]/80 via-[#D1A59F]/40 to-[#FAF7F2]',
+          responseTime: 'Replies within 2 hrs',
+          completedLooks: 0,
+          portfolio: [],
+          reviews: [],
+        });
+      }
+    }
+
+    saveDatabase(db);
+    res.json({ overview: buildAdminOverview() });
+  });
+
+  app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
+    const userId = cleanString(req.params.id, 80);
+    if (DEMO_USER_IDS.has(userId)) {
+      res.status(400).json({ error: 'Sample preview accounts cannot be deleted.' });
+      return;
+    }
+    const idx = db.users.findIndex((u) => u.id === userId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const [removed] = db.users.splice(idx, 1);
+    delete db.favoritesByUser[userId];
+    recentUserActivity.delete(userId);
+    if (removed.designerId) {
+      db.designers = db.designers.filter((d) => d.id !== removed.designerId);
+    }
+    saveDatabase(db);
+    res.json({ overview: buildAdminOverview(), deletedId: userId });
   });
 
   const httpServer = http.createServer(app);

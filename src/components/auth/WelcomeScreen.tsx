@@ -7,6 +7,7 @@ interface WelcomeScreenProps {
   onLogin: () => void;
   onQuickDemo: (role: 'customer' | 'designer') => void;
   onReplayLaunch?: () => void;
+  onOpenAdmin?: () => void;
 }
 
 export function WelcomeScreen({
@@ -14,6 +15,7 @@ export function WelcomeScreen({
   onLogin,
   onQuickDemo,
   onReplayLaunch,
+  onOpenAdmin,
 }: WelcomeScreenProps) {
   return (
     <div className="min-h-screen bg-[#FAF7F2] grid grid-cols-1 lg:grid-cols-2 lg:items-stretch">
@@ -98,9 +100,20 @@ export function WelcomeScreen({
           </div>
         </div>
 
-        <p className="text-xs text-[#85756C] pt-8 text-center lg:text-left">
-          Trusted by independent ateliers across Hyderabad, Bengaluru, Mumbai, Delhi & Kolkata.
-        </p>
+        <div className="pt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-center sm:text-left">
+          <p className="text-xs text-[#85756C]">
+            Trusted by independent ateliers across Hyderabad, Bengaluru, Mumbai, Delhi &amp; Kolkata.
+          </p>
+          {onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="text-xs font-medium text-[#681E2B] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Admin Console
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

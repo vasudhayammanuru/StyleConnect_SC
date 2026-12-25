@@ -22,7 +22,7 @@ export type ConsultationStatus = 'pending' | 'confirmed' | 'completed' | 'declin
 export type CustomerTab = 'home' | 'explore' | 'messages' | 'bookings' | 'profile';
 export type DesignerTab = 'dashboard' | 'requests' | 'messages' | 'portfolio' | 'profile';
 
-export type AuthScreen = 'launcher' | 'splash' | 'welcome' | 'role' | 'login' | 'register';
+export type AuthScreen = 'launcher' | 'splash' | 'welcome' | 'role' | 'login' | 'register' | 'admin';
 
 export interface UserProfile {
   id: string;
@@ -33,6 +33,7 @@ export interface UserProfile {
   city: string;
   bio?: string;
   joinedAt: string;
+  lastActiveAt?: string;
   preferredStyles?: Specialization[];
   designerId?: string;
 }
@@ -184,4 +185,71 @@ export interface StyleConnectState {
   threads: ChatThread[];
   messages: Record<string, ChatMessage[]>;
   lookboards: Lookboard[];
+}
+
+export interface AdminStatus {
+  configured: boolean;
+  needsSetup: boolean;
+  source: 'env' | 'stored' | 'none';
+}
+
+export interface AdminUserRecord extends UserProfile {
+  isDemo: boolean;
+  isRecentlyActive: boolean;
+  consultationCount: number;
+  lookboardCount: number;
+  favoriteCount: number;
+  messageThreadCount: number;
+  studioName?: string;
+  portfolioCount?: number;
+}
+
+export interface AdminStats {
+  totalUsers: number;
+  totalCustomers: number;
+  totalDesigners: number;
+  activeLast15Min: number;
+  totalDesignerProfiles: number;
+  totalPortfolioPieces: number;
+  totalConsultations: number;
+  pendingConsultations: number;
+  confirmedConsultations: number;
+  completedConsultations: number;
+  declinedConsultations: number;
+  totalLookboards: number;
+  approvedLookboards: number;
+  totalThreads: number;
+  totalMessages: number;
+  totalFavorites: number;
+  storageFile: string;
+  updatedAt: string;
+}
+
+export interface AdminOverview {
+  authSource: 'env' | 'stored';
+  stats: AdminStats;
+  users: AdminUserRecord[];
+  recentConsultations: Array<{
+    id: string;
+    customerName: string;
+    designerName: string;
+    occasion: string;
+    type: ConsultationType;
+    fee: number;
+    status: ConsultationStatus;
+    preferredDate: string;
+    hasLookboard: boolean;
+  }>;
+  recentLookboards: Array<{
+    id: string;
+    title: string;
+    occasion: string;
+    customerName: string;
+    designerName: string;
+    status: Lookboard['status'];
+    budgetLabel: string;
+    modificationCount: number;
+  }>;
+  cityBreakdown: Array<{ city: string; count: number }>;
+  specializationBreakdown: Array<{ name: string; count: number }>;
 }

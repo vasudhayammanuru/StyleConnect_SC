@@ -14,6 +14,7 @@ import { SplashScreen } from './components/auth/SplashScreen';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
 import { RoleSelectionScreen } from './components/auth/RoleSelectionScreen';
 import { LoginScreen, RegisterScreen } from './components/auth/AuthForms';
+import { AdminDashboard } from './components/admin/AdminDashboard';
 import { MobileNavShell } from './components/ui/MobileNavShell';
 import { Toast } from './components/ui/primitives';
 import { CustomerHome } from './components/customer/CustomerHome';
@@ -33,6 +34,7 @@ function StyleConnectApp() {
   const {
     state,
     toastMessage,
+    showToast,
     login,
     register,
     demoLogin,
@@ -116,6 +118,13 @@ function StyleConnectApp() {
             onLogin={() => setAuthScreen('login')}
             onQuickDemo={handleQuickDemo}
             onReplayLaunch={() => setAuthScreen('launcher')}
+            onOpenAdmin={() => setAuthScreen('admin')}
+          />
+        )}
+        {authScreen === 'admin' && (
+          <AdminDashboard
+            onBack={() => setAuthScreen('welcome')}
+            onNotify={showToast}
           />
         )}
         {authScreen === 'role' && (

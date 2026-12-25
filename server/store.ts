@@ -15,6 +15,11 @@ export interface StoredUser extends UserProfile {
   passwordHash: string;
 }
 
+export interface AdminAuthRecord {
+  passcodeHash: string;
+  updatedAt: string;
+}
+
 export interface DatabaseSchema {
   users: StoredUser[];
   designers: Designer[];
@@ -23,6 +28,7 @@ export interface DatabaseSchema {
   threads: ChatThread[];
   messages: Record<string, ChatMessage[]>;
   lookboards: Lookboard[];
+  adminAuth?: AdminAuthRecord;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');

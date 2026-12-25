@@ -1,4 +1,6 @@
 import type {
+  AdminOverview,
+  AdminStatus,
   AvailabilityStatus,
   ChatMessage,
   ChatThread,
@@ -14,8 +16,9 @@ import type {
   UserRole,
 } from '../types/models';
 
-// Hold the session Bearer token strictly in memory (never in localStorage/sessionStorage).
+// Hold session Bearer tokens strictly in memory (never in localStorage/sessionStorage).
 let memoryToken: string | null = null;
+let adminMemoryToken: string | null = null;
 
 export function setAuthToken(token: string | null): void {
   memoryToken = token;
@@ -23,6 +26,38 @@ export function setAuthToken(token: string | null): void {
 
 export function getAuthToken(): string | null {
   return memoryToken;
+}
+
+export function setAdminToken(token: string | null): void {
+  adminMemoryToken = token;
+}
+
+export function getAdminToken(): string | null {
+  return adminMemoryToken;
+}
+
+async function adminRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) ?? {}),
+  };
+  if (adminMemoryToken) {
+    headers.Authorization = `Bearer ${adminMemoryToken}`;
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers,
+  });
+
+  const contentType = response.headers.get('content-type') ?? '';
+  const data = contentType.includes('application/json') ? await response.json() : null;
+
+  if (!response.ok) {
+    throw new Error(data?.error || `Admin request failed (${response.status})`);
+  }
+
+  return data as T;
 }
 
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -228,5 +263,38 @@ export const api = {
     apiRequest<{ lookboard: Lookboard }>(
       `/api/lookboards/${encodeURIComponent(lookboardId)}/modifications/${encodeURIComponent(modId)}/address`,
       { method: 'POST' }
+    ),
+};
+
+export const adminApi = {
+  status: () => adminRequest<AdminStatus>('/api/admin/status'),
+
+  setup: (passcode: string) =>
+    adminRequest<{ token: string; overview: AdminOverview }>('/api/admin/setup', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  login: (passcode: string) =>
+    adminRequest<{ token: string; overview: AdminOverview }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  overview: () => adminRequest<{ overview: AdminOverview }>('/api/admin/overview'),
+
+  updateUser: (
+    userId: string,
+    patch: { name?: string; city?: string; role?: UserRole; bio?: string }
+  ) =>
+    adminRequest<{ overview: AdminOverview }>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteUser: (userId: string) =>
+    adminRequest<{ overview: AdminOverview; deletedId: string }>(
+      `/api/admin/users/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
     ),
 };
